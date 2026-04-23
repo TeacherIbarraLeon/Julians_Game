@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>THE BLACK BOX SIMULATOR</title>
+    <style>
+        body { background: #000; color: #444; font-family: 'Courier New', monospace; margin: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+        #hud { position: absolute; top: 20px; z-index: 10; pointer-events: none; text-align: center; }
+        canvas { border: 1px solid #222; background: #000; }
+        .stats { color: cyan; font-size: 18px; margin-top: 5px; text-shadow: 0 0 10px cyan; }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <div id="chapter" style="letter-spacing: 5px;">VOID_STATUS: CHAPTER_1</div>
+        <div id="score" class="stats">MEMORIES_RECOVERED: 0/3</div>
+    </div>
+
+    <canvas id="g" width="800" height="450"></canvas>
+
+<script>
+const c = document.getElementById('g');
+const ctx = c.getContext('2d');
+
+const map = [
+    [1,1,1,1,1,1,1,1,1,1,1,1],
+    [1,0,0,0,0,0,0,0,0,0,0,1],
+    [1,0,1,1,1,0,1,1,1,1,0,1],
+    [1,0,1,0,0,0,0,0,0,1,0,1],
+    [1,0,0,0,1,1,1,1,0,0,0,1],
+    [1,0,1,0,1,0,0,1,0,1,0,1],
+    [1,0,1,0,0,0,0,1,0,1,0,1],
+    [1,0,1,1,1,0,1,1,0,1,0,1],
+    [1,0,0,0,0,0,0,0,0,0,0,1],
+    [1,1,1,1,1,1,1,1,1,1,1,1]
+];
+
+let p = { x: 1.5, y: 1.5, a: 0 };
+let j = { x: 10.5, y: 8.5, s: 0.015 };
+let s = { x: 5.5, y: 3.5 };
+let count = 0, chap = 1, keys = {};
+let zBuffer = new Array(800); // Prevents seeing through walls
+
+window.onkeydown = e => keys[e.code] = true;
+window.onkeyup = e => keys[e.code] = false;
+
+function checkWall(x, y) {
+    return map[Math.floor(y)][Math.floor(x)] === 1;
+}
+
+function loop() {
+    // 1. PLAYER MOVE
+    let speed = 0.06;
+    if (keys.KeyW || keys.ArrowUp) {
+        let nx = p.x + Math.cos(p.a) * speed;
+        let ny = p.y + Math.sin(p.a) * speed;
+        if (!checkWall(nx, p.y)) p.x = nx;
+        if (!checkWall(p.x, ny)) p.y = ny;
+    }
+    if (keys.KeyS || keys.ArrowDown) {
+        let nx = p.x - Math.cos(p.a) * speed;
+        let ny = p.y - Math.sin(p.a) * speed;
+        if (!checkWall(nx, p.y)) p.x = nx;
+        if (!checkWall(p.x, ny)) p.y = ny;
+    }
+    if (keys.KeyA || keys.ArrowLeft) p.a -= 0.05;
+    if (keys.KeyD || keys.ArrowRight) p.a += 0.05;
+
+    // 2. JIM AI (NOW HITS WALLS)
+    let jSpeed = j.s * (1 + chap * 0.5);
+    let dx = p.x - j.x, dy = p.y - j.y;
+    let dist = Math.sqrt(dx*dx + dy*dy);
+    let jnx = j.x + (dx/dist) * jSpeed;
+    let jny = j.y + (dy/dist) * jSpeed;
+    
+    // Jim collision logic
+    if (!checkWall(jnx, j.y)) j.x = jnx;
+    if (!checkWall(j.x, jny)) j.y = jny;
+
+    // 3. GAME LOGIC
+    if (dist < 0.35) { p.x = 1.5; p.y = 1.5; count = 0; updateHUD(); }
+    if (Math.sqrt((p.x-s.x)**2 + (p.y-s.y)**2) < 0.5) {
+        count++;
+        s.x = 1.5 + Math.random() * 9; s.y = 1.5 + Math.random() * 7;
+        if (checkWall(s.x, s.y)) { s.x = 5.5; s.y = 5.5; }
+        if (count >= 3) {
+            chap++; count = 0;
+            if(chap > 3) { alert("VOID PURIFIED."); location.reload(); }
+        }
+        updateHUD();
+    }
+
+    // 4. DRAW 3D
+    ctx.fillStyle = "#000"; ctx.fillRect(0,0,800,450);
+
+    for (let i = 0; i < 800; i++) {
+        let rayA = (p.a - 0.5) + (i / 800);
+        let rx = p.x, ry = p.y;
+        let d = 0;
+        while (!checkWall(rx, ry) && d < 12) {
+            rx += Math.cos(rayA) * 0.02;
+            ry += Math.sin(rayA) * 0.02;
+            d += 0.02;
+        }
+        zBuffer[i] = d; // Store wall distance
+        let h = 450 / (d * Math.cos(rayA - p.a));
+        let col = Math.max(0, 45 - d * 4);
+        ctx.fillStyle = `rgb(${col},${col},${col})`;
+        ctx.fillRect(i, 225 - h/2, 1, h);
+    }
+
+    renderEntity(s.x, s.y, "cyan", true);
+    renderEntity(j.x, j.y, "#4a2c16", false);
+
+    requestAnimationFrame(loop);
+}
+
+function renderEntity(ex, ey, col, isShard) {
+    let dx = ex - p.x, dy = ey - p.y;
+    let d = Math.sqrt(dx*dx + dy*dy);
+    let ang = Math.atan2(dy, dx) - p.a;
+    while(ang < -Math.PI) ang += Math.PI * 2;
+    while(ang > Math.PI) ang -= Math.PI * 2;
+    
+    if (Math.abs(ang) < 1) {
+        let screenX = (ang + 0.5) * 800;
+        let h = 450 / (d * Math.cos(ang));
+        
+        // Z-Buffer Check: Only draw if the entity is closer than the wall at that screenX
+        if (d < zBuffer[Math.floor(screenX)]) {
+            ctx.fillStyle = col;
+            ctx.fillRect(screenX - h/6, 225 - h/2, h/3, h);
+            if (!isShard) {
+                ctx.fillStyle = "black";
+                ctx.fillRect(screenX - h/6, 225 - h/2, h/6, h/2);
+                ctx.fillStyle = "white";
+                ctx.fillRect(screenX + h/15, 225 - h/3, h/20, h/20);
+            }
+        }
+    }
+}
+
+function updateHUD() {
+    document.getElementById('score').innerText = `MEMORIES_RECOVERED: ${count}/3`;
+    document.getElementById('chapter').innerText = `VOID_STATUS: CHAPTER_${chap}`;
+}
+
+loop();
+</script>
+</body>
+</html>
